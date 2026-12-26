@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { analyzeDeal, analyzeIntake } from "./analyze";
 import { buildBuyBox, compareExits } from "./buybox/engine";
 import { autoMapHeaders, compsFromTable, parseCsv, parseSaleDate } from "./comps/csv";
-import { splitCuratedComps } from "./comps/curation";
+import { curationFromForm, splitCuratedComps } from "./comps/curation";
 import { defaultProvider } from "./features";
 import { verifyComps } from "./comps/verify";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -173,6 +173,24 @@ describe("comp include/exclude re-underwriting", () => {
     assert.equal(excluded.withheld, true);
     assert.equal(excluded.offer.walkAway, null);
     assert.notEqual(excluded.math.marketValue, baseline.math.marketValue);
+  });
+
+  it("keeps a newly added comp included when it was not on the curation form", () => {
+    const form = new FormData();
+    form.set("include:a", "on");
+    form.set("excludeReason:a", "");
+    form.set("excludeReason:b", "Neighbor sale");
+    form.set("include:c", "on");
+    form.set("excludeReason:c", "");
+    form.set("include:d", "on");
+    form.set("excludeReason:d", "");
+    const added = sale({ id: "new", acres: 5, salePrice: 52000 });
+    const curation = curationFromForm(form, [...FOUR_SALES, added]);
+    assert.equal(curation.excluded.a, undefined);
+    assert.equal(curation.excluded.b?.reason, "Neighbor sale");
+    assert.equal(curation.excluded.c, undefined);
+    assert.equal(curation.excluded.d, undefined);
+    assert.equal(curation.excluded.new, undefined);
   });
 
   it("splits curated comps before verification", () => {

@@ -87,6 +87,7 @@ export function ReportView({
             Same market value and cost stack, using this workspace&apos;s exit factors and minimum profit. The highlighted column is the deal&apos;s primary exit.
           </p>
         </div>
+        <p className="text-xs text-muted sm:hidden">Swipe sideways to see every exit.</p>
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-paper-2 text-xs uppercase tracking-[0.12em] text-muted">

@@ -66,9 +66,13 @@ export function splitCuratedComps(
 export function curationFromForm(formData: FormData, comps: LandComp[]): CompCuration {
   const excluded: Record<string, CompExclusion> = {};
   for (const comp of comps) {
-    const included = formData.get(`include:${comp.id}`) === "on";
+    const includeField = `include:${comp.id}`;
+    const reasonField = `excludeReason:${comp.id}`;
+    // A newly added comp was not on the form, so it has neither field. Keep it included.
+    if (!formData.has(includeField) && !formData.has(reasonField)) continue;
+    const included = formData.get(includeField) === "on";
     if (included) continue;
-    const reason = String(formData.get(`excludeReason:${comp.id}`) || "").trim().slice(0, 240);
+    const reason = String(formData.get(reasonField) || "").trim().slice(0, 240);
     excluded[comp.id] = { reason };
   }
   return { excluded };
