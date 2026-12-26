@@ -1,5 +1,5 @@
 import { DealForm } from "@/components/deal-form";
-import { defaultProvider, demoMode } from "@/lib/features";
+import { defaultProvider, demoMode, landPortalConfigured } from "@/lib/features";
 import { blankIntake, sampleById } from "@/lib/samples";
 
 export const metadata = { title: "New deal" };
@@ -22,7 +22,11 @@ export default async function NewDealPage({
           math uses your workspace settings.
         </p>
       </div>
-      <DealForm initial={sample?.intake ?? { ...blankIntake, provider: defaultProvider() }} demo={demo} />
+      <DealForm
+        initial={sample?.intake ?? { ...blankIntake, provider: defaultProvider() }}
+        demo={demo}
+        landPortal={landPortalConfigured()}
+      />
     </div>
   );
 }

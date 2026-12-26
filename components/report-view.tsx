@@ -1,24 +1,45 @@
 import Link from "next/link";
 import { ComplianceNote } from "@/components/compliance-note";
+import { DealCuration } from "@/components/deal-curation";
 import { PlatMap } from "@/components/plat-map";
 import { Badge } from "@/components/ui";
-import { deleteDealAction, rerunDealAction } from "@/lib/actions";
-import type { BuyBoxReport } from "@/lib/buybox/engine";
-import { acresLabel, dealTitle, formatDate, money, ppa } from "@/lib/format";
-import { ACCESS_LABELS, EXIT_LABELS, type DealIntake } from "@/lib/types";
+import { deleteDealAction, rerunDealAction, switchExitAction } from "@/lib/actions";
 import type { StubAnalysis } from "@/lib/analyze";
+import { compareExits, type BuyBoxReport } from "@/lib/buybox/engine";
+import type { CompCuration } from "@/lib/comps/curation";
+import { acresLabel, dealTitle, formatDate, money, ppa } from "@/lib/format";
+import { ACCESS_LABELS, EXIT_LABELS, PROVIDER_LABELS, type DealIntake, type LandComp } from "@/lib/types";
+
+function sourceLabel(intake: DealIntake, report: BuyBoxReport): string {
+  if (intake.provider === "manual" || report.provider === "manual") return "user-imported comps";
+  if (intake.provider === "land_portal" || report.provider === "land_portal") return "Land Portal comps";
+  if (report.synthetic) return "synthetic demo comps";
+  return "demo sample comps";
+}
 
 export function ReportView({
   dealId,
   intake,
   report,
+  comps,
+  curation,
 }: {
   dealId: string;
   intake: DealIntake;
   report: BuyBoxReport;
+  comps: LandComp[];
+  curation: CompCuration;
 }) {
   const title = dealTitle(intake.address, intake.apn);
   const confidenceTone = report.confidence;
+  const exits = compareExits({
+    exits: report.exits ?? [],
+    math: report.math,
+    settings: report.settings,
+    kept: report.kept,
+    withheld: report.withheld,
+    intakeLandlocked: intake.roadAccess === "landlocked",
+  });
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -30,7 +51,10 @@ export function ReportView({
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <p className="text-sm text-muted">Analyzed {formatDate(report.analyzedAt)} · {intake.provider === "land_portal" ? "Land Portal comps" : "demo sample comps"}</p>
+          <p className="text-sm text-muted">
+            Analyzed {formatDate(report.analyzedAt)} · {sourceLabel(intake, report)}
+            {report.provider ? ` · ${PROVIDER_LABELS[report.provider] ?? report.provider}` : ""}
+          </p>
         </div>
         <Badge tone={confidenceTone}>{report.confidence} confidence</Badge>
       </div>
@@ -54,6 +78,62 @@ export function ReportView({
         <Mini label="Adjusted $/acre" value={ppa(report.math.adjustedPricePerAcre)} />
         <Mini label="Exit factor" value={`${Math.round(report.math.exitFactor * 100)}%`} />
         <Mini label="Verified comps" value={String(report.kept.length)} />
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">All four exits</h2>
+          <p className="text-sm text-muted">
+            Same market value and cost stack, using this workspace&apos;s exit factors and minimum profit. The highlighted column is the deal&apos;s primary exit.
+          </p>
+        </div>
+        <p className="text-xs text-muted sm:hidden">Swipe sideways to see every exit.</p>
+        <div className="overflow-x-auto rounded-lg border border-line">
+          <table className="min-w-full text-left text-sm">
+            <thead className="bg-paper-2 text-xs uppercase tracking-[0.12em] text-muted">
+              <tr>
+                <th className="px-3 py-2 font-medium">Exit</th>
+                {exits.map((exit) => (
+                  <th
+                    key={exit.strategy}
+                    className={`px-3 py-2 font-medium ${exit.strategy === intake.exitStrategy ? "bg-moss text-pine" : ""}`}
+                  >
+                    {exit.label}
+                    {exit.strategy === intake.exitStrategy ? " · primary" : ""}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <ExitRow label="Exit factor" values={exits.map((exit) => `${Math.round(exit.exitFactor * 100)}%`)} primary={intake.exitStrategy} exits={exits} />
+              <ExitRow label="Exit value" values={exits.map((exit) => money(exit.exitValue))} primary={intake.exitStrategy} exits={exits} />
+              <ExitRow label="Walk-away offer" values={exits.map((exit) => money(exit.walkAway))} primary={intake.exitStrategy} exits={exits} />
+              <ExitRow label="Target offer" values={exits.map((exit) => money(exit.target))} primary={intake.exitStrategy} exits={exits} />
+              <ExitRow label="Est. profit" values={exits.map((exit) => money(exit.estimatedProfit))} primary={intake.exitStrategy} exits={exits} />
+              <tr className="border-t border-line bg-card">
+                <td className="px-3 py-3 text-muted">Use as primary</td>
+                {exits.map((exit) => (
+                  <td
+                    key={exit.strategy}
+                    className={`px-3 py-3 ${exit.strategy === intake.exitStrategy ? "bg-moss" : ""}`}
+                  >
+                    {exit.strategy === intake.exitStrategy ? (
+                      <span className="text-xs font-semibold uppercase tracking-[0.12em] text-pine">Selected</span>
+                    ) : (
+                      <form action={switchExitAction}>
+                        <input type="hidden" name="dealId" value={dealId} />
+                        <input type="hidden" name="exitStrategy" value={exit.strategy} />
+                        <button className="text-sm font-medium text-pine hover:underline" type="submit">
+                          Switch to {exit.label}
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {report.flags.length ? (
@@ -123,6 +203,8 @@ export function ReportView({
         </div>
       </div>
 
+      <DealCuration dealId={dealId} intake={intake} comps={comps} curation={curation} />
+
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">Verified comps</h2>
         <CompTable rows={report.kept} empty="No comps survived the screens." />
@@ -165,6 +247,15 @@ export function ReportView({
             Re-run with current settings
           </button>
         </form>
+        {intake.provider !== "manual" ? (
+          <form action={rerunDealAction}>
+            <input type="hidden" name="dealId" value={dealId} />
+            <input type="hidden" name="refreshComps" value="1" />
+            <button className="h-10 rounded-md border border-line bg-card px-4 text-sm font-medium" type="submit">
+              Refresh comps from provider
+            </button>
+          </form>
+        ) : null}
         <form action={deleteDealAction}>
           <input type="hidden" name="dealId" value={dealId} />
           <button className="h-10 rounded-md border border-stop/30 bg-stop-soft px-4 text-sm font-medium text-stop" type="submit">
@@ -176,6 +267,32 @@ export function ReportView({
         </Link>
       </div>
     </div>
+  );
+}
+
+function ExitRow({
+  label,
+  values,
+  primary,
+  exits,
+}: {
+  label: string;
+  values: string[];
+  primary: DealIntake["exitStrategy"];
+  exits: { strategy: DealIntake["exitStrategy"] }[];
+}) {
+  return (
+    <tr className="border-t border-line bg-card">
+      <td className="px-3 py-3 text-muted">{label}</td>
+      {values.map((value, index) => (
+        <td
+          key={`${label}-${exits[index]?.strategy ?? index}`}
+          className={`px-3 py-3 tabular-nums ${exits[index]?.strategy === primary ? "bg-moss font-medium" : ""}`}
+        >
+          {value}
+        </td>
+      ))}
+    </tr>
   );
 }
 
@@ -192,13 +309,14 @@ function CompTable({ rows, empty }: { rows: BuyBoxReport["kept"]; empty: string 
             <th className="px-3 py-2 font-medium">Sold</th>
             <th className="px-3 py-2 font-medium">Miles</th>
             <th className="px-3 py-2 font-medium">Access</th>
+            <th className="px-3 py-2 font-medium">Source</th>
             <th className="px-3 py-2 font-medium">Why kept</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td className="px-3 py-4 text-muted" colSpan={8}>{empty}</td>
+              <td className="px-3 py-4 text-muted" colSpan={9}>{empty}</td>
             </tr>
           ) : (
             rows.map((comp) => (
@@ -210,6 +328,7 @@ function CompTable({ rows, empty }: { rows: BuyBoxReport["kept"]; empty: string 
                 <td className="px-3 py-3">{formatDate(comp.saleDate)}</td>
                 <td className="px-3 py-3 tabular-nums">{comp.distanceMiles.toFixed(1)}</td>
                 <td className="px-3 py-3">{comp.roadAccess}</td>
+                <td className="px-3 py-3 text-muted">{comp.source === "user-imported" ? "User-imported" : comp.source}</td>
                 <td className="px-3 py-3 text-muted">{comp.reasons.join(" ")}</td>
               </tr>
             ))

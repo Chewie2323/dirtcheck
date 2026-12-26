@@ -124,6 +124,8 @@ export const deal = pgTable(
     exitStrategy: text("exitStrategy").notNull(),
     intakeJson: text("intakeJson").notNull(),
     reportJson: text("reportJson"),
+    compsJson: text("compsJson").notNull().default("[]"),
+    curationJson: text("curationJson").notNull().default("{}"),
     targetOffer: numeric("targetOffer", { precision: 14, scale: 2, mode: "number" }),
     walkAwayOffer: numeric("walkAwayOffer", { precision: 14, scale: 2, mode: "number" }),
     confidence: text("confidence"),

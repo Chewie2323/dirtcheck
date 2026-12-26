@@ -1,0 +1,5 @@
+address,apn,acres,salePrice,saleDate,distanceMiles,roadAccess,floodPct,notes,county,state
+1800 Example Road,000-000111-00,2.6,23400,2026-06-01,1.1,dirt,5,Arm's-length vacant sale,Example,TX
+90 Sample County Road,000-000112-00,2.9,30450,2026-02-15,1.8,dirt,10,Vacant land,Example,TX
+55 Template Lane,000-000113-00,3.1,34100,2025-10-01,2.4,paved,0,Vacant land,Example,TX
+12 Fixture Drive,000-000114-00,4.0,48000,2025-08-20,3.0,dirt,0,Vacant land,Example,TX

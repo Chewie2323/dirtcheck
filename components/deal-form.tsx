@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { CompIntake } from "@/components/comp-intake";
 import { ComplianceNote } from "@/components/compliance-note";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { createDealAction, type ActionState } from "@/lib/actions";
@@ -15,10 +16,20 @@ import {
   FLOOD_CONDITIONS,
   OWNER_TYPES,
   type DealIntake,
+  type LandComp,
 } from "@/lib/types";
 
-export function DealForm({ initial, demo = false }: { initial: DealIntake; demo?: boolean }) {
+export function DealForm({
+  initial,
+  demo = false,
+  landPortal = false,
+}: {
+  initial: DealIntake;
+  demo?: boolean;
+  landPortal?: boolean;
+}) {
   const [draft, setDraft] = useState<DealIntake>(initial);
+  const [comps, setComps] = useState<LandComp[]>([]);
   const [state, action, pending] = useActionState<ActionState, FormData>(createDealAction, {});
 
   function set<K extends keyof DealIntake>(key: K, value: DealIntake[K]) {
@@ -169,16 +180,27 @@ export function DealForm({ initial, demo = false }: { initial: DealIntake; demo?
 
       <section className="rounded-lg border border-line bg-card p-4">
         <h2 className="font-semibold">Comps provider</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="flex gap-3 rounded-md border border-line p-3">
+        <div className="mt-3 grid gap-3 lg:grid-cols-3">
+          <label className={`flex gap-3 rounded-md border p-3 ${draft.provider === "manual" ? "border-pine bg-moss" : "border-line"}`}>
+            <input type="radio" name="provider" value="manual" checked={draft.provider === "manual"} onChange={() => set("provider", "manual")} />
+            <span>
+              <span className="block text-sm font-medium">Manual / CSV Comps</span>
+              <span className="block text-xs leading-5 text-muted">Import or type recent vacant-land sales from the county auditor, PropStream, Redfin, or Zillow. $0, no API key.</span>
+            </span>
+          </label>
+          <label className={`flex gap-3 rounded-md border p-3 ${draft.provider === "land_portal" ? "border-pine bg-moss" : "border-line"}`}>
             <input type="radio" name="provider" value="land_portal" checked={draft.provider === "land_portal"} onChange={() => set("provider", "land_portal")} />
             <span>
               <span className="block text-sm font-medium">Land Portal</span>
-              <span className="block text-xs leading-5 text-muted">Real sold comps nationwide, looked up by APN and state. The report builds in the background, so a first run can say pending; run it again after a minute.</span>
+              <span className="block text-xs leading-5 text-muted">
+                {landPortal
+                  ? "Real sold comps nationwide, looked up by APN and state. The report builds in the background, so a first run can say pending; run it again after a minute."
+                  : "Available when LAND_PORTAL_API_KEY is configured. Without a key this option reports that Land Portal is not configured."}
+              </span>
             </span>
           </label>
           {demo ? (
-            <label className="flex gap-3 rounded-md border border-line p-3">
+            <label className={`flex gap-3 rounded-md border p-3 ${draft.provider === "demo" ? "border-pine bg-moss" : "border-line"}`}>
               <input type="radio" name="provider" value="demo" checked={draft.provider === "demo"} onChange={() => set("provider", "demo")} />
               <span>
                 <span className="block text-sm font-medium">Demo samples</span>
@@ -187,6 +209,13 @@ export function DealForm({ initial, demo = false }: { initial: DealIntake; demo?
             </label>
           ) : null}
         </div>
+        {draft.provider === "manual" ? (
+          <div className="mt-4 border-t border-line pt-4">
+            <CompIntake intake={draft} comps={comps} onChange={setComps} />
+          </div>
+        ) : (
+          <input type="hidden" name="manualComps" value="[]" />
+        )}
       </section>
 
       <Button type="submit" disabled={pending}>

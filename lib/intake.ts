@@ -45,7 +45,8 @@ export function intakeFromFormData(formData: FormData): IntakeResult {
     return { ok: false, error: "State should be a two-letter code, such as TX." };
   }
 
-  if (text(formData, "provider", 40) === "land_portal") {
+  const providerChoice = text(formData, "provider", 40);
+  if (providerChoice === "land_portal") {
     if (apn.length < 3) return { ok: false, error: "Land Portal lookups need the parcel APN." };
     if (!state) return { ok: false, error: "Land Portal lookups need the two-letter state." };
   }
