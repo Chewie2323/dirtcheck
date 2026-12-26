@@ -260,7 +260,7 @@ export class DemoCompsProvider {
         status: "error",
         configured: true,
         message:
-          "Demo comps are turned off in this workspace and no real comps provider was used. Switch this deal to Land Portal.",
+          "Demo comps are turned off in this workspace and no real comps provider was used. Switch this deal to Manual / CSV comps or Land Portal.",
         plannedCalls: [],
       };
     }

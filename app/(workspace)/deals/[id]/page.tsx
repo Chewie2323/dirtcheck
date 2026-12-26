@@ -1,11 +1,18 @@
 import { notFound } from "next/navigation";
 import { ReportView, StubView } from "@/components/report-view";
-import type { StoredAnalysis } from "@/lib/analyze";
+import { compsFromDealRow, curationFromDealRow, type StoredAnalysis } from "@/lib/analyze";
 import { getDeal } from "@/lib/deals";
-import type { DealIntake } from "@/lib/types";
+import type { DealIntake, LandComp } from "@/lib/types";
 import { requireWorkspace } from "@/lib/workspace";
 
 export const metadata = { title: "Buy box" };
+
+function compsForReport(row: { compsJson?: string | null; county: string; state: string; intakeJson: string }, analysis: StoredAnalysis): LandComp[] {
+  const stored = compsFromDealRow(row);
+  if (stored.length) return stored;
+  if (analysis.kind === "report") return [...analysis.kept, ...analysis.rejected];
+  return [];
+}
 
 export default async function DealPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,5 +24,13 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
   if (analysis.kind === "stub") {
     return <StubView dealId={row.id} intake={intake} analysis={analysis} />;
   }
-  return <ReportView dealId={row.id} intake={intake} report={analysis} />;
+  return (
+    <ReportView
+      dealId={row.id}
+      intake={intake}
+      report={analysis}
+      comps={compsForReport(row, analysis)}
+      curation={curationFromDealRow(row)}
+    />
+  );
 }

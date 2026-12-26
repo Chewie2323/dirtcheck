@@ -136,5 +136,5 @@ export const blankIntake: DealIntake = {
   ownerType: "person",
   survey: "unknown",
   clearTitle: "unknown",
-  provider: "land_portal",
+  provider: "manual",
 };

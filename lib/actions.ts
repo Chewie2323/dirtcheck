@@ -1,14 +1,23 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { analysisStatus, analyzeIntake, type StoredAnalysis } from "./analyze";
+import {
+  analysisStatus,
+  analyzeDeal,
+  compsFromDealRow,
+  curationFromDealRow,
+  type StoredAnalysis,
+} from "./analyze";
 import { auth } from "./auth";
+import { EMPTY_CURATION, curationFromForm, type CompCuration } from "./comps/curation";
+import { normalizeStoredComp, parseManualCompsJson } from "./comps/csv";
 import { db } from "./db";
 import { deal, membership, orgSettings, organization, user } from "./db/schema";
-import { deleteDeal, getDeal } from "./deals";
+import { deleteDeal, getDeal, updateDeal } from "./deals";
 import { intakeFromFormData } from "./intake";
+import type { DealIntake, LandComp } from "./types";
 import { safeNext } from "./next-path";
 import { acceptInvite, createInvite, removeMember, revokeInvite } from "./invites";
 import { canDeleteDeal, canManageWorkspace } from "./permissions";
@@ -141,11 +150,81 @@ export async function logoutAction(): Promise<void> {
   redirect("/login");
 }
 
+function compsFromCreateForm(formData: FormData, intake: DealIntake): LandComp[] {
+  return parseManualCompsJson(String(formData.get("manualComps") || "[]"), {
+    county: intake.county,
+    state: intake.state,
+    roadAccess: intake.roadAccess,
+  }).map((comp) => ({ ...comp, source: "user-imported" as const }));
+}
+
+function overlayAssumptions(base: DealIntake, formData: FormData): DealIntake {
+  const merged = formDataFromIntake(base as unknown as Record<string, unknown>);
+  for (const key of [
+    "acres",
+    "roadAccess",
+    "flood",
+    "floodPct",
+    "hoa",
+    "backTaxes",
+    "liens",
+    "mortgage",
+    "survey",
+    "clearTitle",
+    "exitStrategy",
+    "zoning",
+  ]) {
+    const value = formData.get(key);
+    if (typeof value === "string") merged.set(key, value);
+  }
+  for (const key of ["power", "water", "sewer"] as const) {
+    merged.delete(key);
+    if (formData.get(key) === "on") merged.set(key, "on");
+  }
+  merged.set("provider", base.provider);
+  merged.set("address", base.address);
+  merged.set("apn", base.apn);
+  merged.set("county", base.county);
+  merged.set("state", base.state);
+  merged.set("ownerType", base.ownerType);
+  const parsed = intakeFromFormData(merged);
+  return parsed.ok ? parsed.intake : base;
+}
+
+function newCompFromForm(formData: FormData, intake: DealIntake, index: number): LandComp | null {
+  const address = String(formData.get("newAddress") || "").trim();
+  if (!address) return null;
+  return normalizeStoredComp(
+    {
+      id: `user-added-${crypto.randomUUID()}`,
+      address,
+      acres: Number(formData.get("newAcres")),
+      salePrice: Number(String(formData.get("newSalePrice") || "").replace(/[$,\s]/g, "")),
+      saleDate: String(formData.get("newSaleDate") || ""),
+      distanceMiles: Number(formData.get("newDistance") || 0),
+      roadAccess: String(formData.get("newRoadAccess") || intake.roadAccess),
+      floodShare: Number(formData.get("newFloodPct") || 0) / 100,
+      notes: String(formData.get("newNotes") || ""),
+      county: intake.county,
+      state: intake.state,
+      source: "user-imported",
+      armLength: true,
+      hasHouse: false,
+      bundle: false,
+      distress: false,
+    },
+    { county: intake.county, state: intake.state, roadAccess: intake.roadAccess },
+    index,
+  );
+}
+
 async function saveDeal(input: {
   organizationId: string;
   userId: string;
   intake: ReturnType<typeof intakeFromFormData> & { ok: true };
   analysis: StoredAnalysis;
+  comps: LandComp[];
+  curation: CompCuration;
   dealId?: string;
 }) {
   const intake = input.intake.intake;
@@ -160,6 +239,8 @@ async function saveDeal(input: {
     exitStrategy: intake.exitStrategy,
     intakeJson: JSON.stringify(intake),
     reportJson: JSON.stringify(input.analysis),
+    compsJson: JSON.stringify(input.comps),
+    curationJson: JSON.stringify(input.curation),
     targetOffer: offer?.target ?? null,
     walkAwayOffer: offer?.walkAway ?? null,
     confidence: input.analysis.kind === "report" ? input.analysis.confidence : null,
@@ -167,7 +248,7 @@ async function saveDeal(input: {
     updatedAt: now,
   };
   if (input.dealId) {
-    await db.update(deal).set(values).where(and(eq(deal.id, input.dealId), eq(deal.organizationId, input.organizationId)));
+    await updateDeal(input.organizationId, input.dealId, values);
     return input.dealId;
   }
   const id = crypto.randomUUID();
@@ -185,13 +266,21 @@ export async function createDealAction(_prev: ActionState, formData: FormData): 
   const workspace = await requireWorkspace();
   const parsed = intakeFromFormData(formData);
   if (!parsed.ok) return { error: parsed.error };
+  const manualComps = parsed.intake.provider === "manual" ? compsFromCreateForm(formData, parsed.intake) : [];
+  if (parsed.intake.provider === "manual" && manualComps.length === 0) {
+    return { error: "Add at least one vacant-land sale, or upload a CSV of comps, before running the buy box." };
+  }
   try {
-    const analysis = await analyzeIntake(parsed.intake, workspace.settings, new Date());
+    const outcome = await analyzeDeal(parsed.intake, workspace.settings, new Date(), {
+      comps: parsed.intake.provider === "manual" ? manualComps : undefined,
+    });
     const id = await saveDeal({
       organizationId: workspace.organization.id,
       userId: workspace.user.id,
       intake: parsed,
-      analysis,
+      analysis: outcome.analysis,
+      comps: outcome.comps,
+      curation: EMPTY_CURATION,
     });
     redirect(`/deals/${id}`);
   } catch (error) {
@@ -204,21 +293,122 @@ export async function createDealAction(_prev: ActionState, formData: FormData): 
 export async function rerunDealAction(formData: FormData): Promise<void> {
   const workspace = await requireWorkspace();
   const id = String(formData.get("dealId") || "");
-  const [row] = await db
-    .select()
-    .from(deal)
-    .where(and(eq(deal.id, id), eq(deal.organizationId, workspace.organization.id)))
-    .limit(1);
+  const row = await getDeal(workspace.organization.id, id);
   if (!row) redirect("/deals");
-  const intake = JSON.parse(row.intakeJson);
-  const parsed = intakeFromFormData(formDataFromIntake(intake));
+  const intake = JSON.parse(row.intakeJson) as DealIntake;
+  const parsed = intakeFromFormData(formDataFromIntake(intake as unknown as Record<string, unknown>));
   if (!parsed.ok) redirect(`/deals/${id}`);
-  const analysis = await analyzeIntake(parsed.intake, workspace.settings, new Date());
+  const stored = compsFromDealRow(row);
+  const refresh = formData.get("refreshComps") === "1";
+  const reuse = parsed.intake.provider === "manual" || (!refresh && stored.length > 0);
+  const previous = row.reportJson ? (JSON.parse(row.reportJson) as StoredAnalysis) : null;
+  const outcome = await analyzeDeal(parsed.intake, workspace.settings, new Date(), {
+    comps: reuse ? stored : undefined,
+    reuseComps: reuse,
+    curation: refresh ? EMPTY_CURATION : curationFromDealRow(row),
+    synthetic: previous?.kind === "report" ? previous.synthetic : false,
+    providerNotes: previous?.kind === "report" ? previous.parcelNotes : undefined,
+  });
   await saveDeal({
     organizationId: workspace.organization.id,
     userId: workspace.user.id,
     intake: parsed,
-    analysis,
+    analysis: outcome.analysis,
+    comps: outcome.comps.length ? outcome.comps : stored,
+    curation: refresh ? EMPTY_CURATION : curationFromDealRow(row),
+    dealId: id,
+  });
+  redirect(`/deals/${id}`);
+}
+
+export async function reunderwriteDealAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) return { error: "That deal is not in this workspace." };
+  let intake: DealIntake;
+  try {
+    intake = JSON.parse(row.intakeJson) as DealIntake;
+  } catch {
+    return { error: "The saved intake could not be read." };
+  }
+  const nextIntake = overlayAssumptions(intake, formData);
+  const parsed = intakeFromFormData(formDataFromIntake(nextIntake as unknown as Record<string, unknown>));
+  if (!parsed.ok) return { error: parsed.error };
+
+  const stored = compsFromDealRow(row);
+  const report = row.reportJson ? (JSON.parse(row.reportJson) as StoredAnalysis) : null;
+  const fallback =
+    stored.length > 0
+      ? stored
+      : report?.kind === "report"
+        ? [...report.kept, ...report.rejected]
+        : [];
+  const added = newCompFromForm(formData, parsed.intake, fallback.length);
+  const comps = added ? [...fallback, added] : fallback;
+  const curation = curationFromForm(formData, comps);
+
+  try {
+    const outcome = await analyzeDeal(parsed.intake, workspace.settings, new Date(), {
+      comps,
+      reuseComps: true,
+      curation,
+      synthetic: parsed.intake.provider === "manual" ? false : report?.kind === "report" ? report.synthetic : false,
+      providerNotes: report?.kind === "report" ? report.parcelNotes : undefined,
+    });
+    await saveDeal({
+      organizationId: workspace.organization.id,
+      userId: workspace.user.id,
+      intake: parsed,
+      analysis: outcome.analysis,
+      comps: outcome.comps,
+      curation,
+      dealId: id,
+    });
+  } catch (error) {
+    console.error(error);
+    return { error: "The buy box could not be re-run. The previous report is unchanged." };
+  }
+  redirect(`/deals/${id}`);
+}
+
+export async function switchExitAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  const exitStrategy = String(formData.get("exitStrategy") || "");
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) redirect("/deals");
+  let intake: DealIntake;
+  try {
+    intake = JSON.parse(row.intakeJson) as DealIntake;
+  } catch {
+    redirect(`/deals/${id}`);
+  }
+  const merged = formDataFromIntake({ ...intake, exitStrategy } as unknown as Record<string, unknown>);
+  const parsed = intakeFromFormData(merged);
+  if (!parsed.ok) redirect(`/deals/${id}`);
+  const stored = compsFromDealRow(row);
+  const report = row.reportJson ? (JSON.parse(row.reportJson) as StoredAnalysis) : null;
+  const comps =
+    stored.length > 0
+      ? stored
+      : report?.kind === "report"
+        ? [...report.kept, ...report.rejected]
+        : [];
+  const outcome = await analyzeDeal(parsed.intake, workspace.settings, new Date(), {
+    comps,
+    reuseComps: comps.length > 0 || parsed.intake.provider === "manual",
+    curation: curationFromDealRow(row),
+    synthetic: report?.kind === "report" ? report.synthetic : false,
+    providerNotes: report?.kind === "report" ? report.parcelNotes : undefined,
+  });
+  await saveDeal({
+    organizationId: workspace.organization.id,
+    userId: workspace.user.id,
+    intake: parsed,
+    analysis: outcome.analysis,
+    comps: outcome.comps.length ? outcome.comps : comps,
+    curation: curationFromDealRow(row),
     dealId: id,
   });
   redirect(`/deals/${id}`);

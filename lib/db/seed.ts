@@ -1,7 +1,7 @@
 import { hashPassword } from "better-auth/crypto";
 import { and, eq } from "drizzle-orm";
 import { pathToFileURL } from "node:url";
-import { analysisStatus, analyzeIntake } from "../analyze";
+import { analysisStatus, analyzeDeal } from "../analyze";
 import { DEMO_EMAIL, DEMO_NAME, DEMO_ORG, DEMO_PASSWORD } from "../demo-account";
 import { SAMPLE_PARCELS } from "../samples";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -25,7 +25,8 @@ async function writeSampleDeals(organizationId: string, userId: string, now: Dat
   }
   for (const [index, sample] of SAMPLE_PARCELS.entries()) {
     const analyzedAt = new Date(now.getTime() - (SAMPLE_PARCELS.length - index) * 86_400_000);
-    const analysis = await analyzeIntake(sample.intake, DEFAULT_SETTINGS, analyzedAt);
+    const outcome = await analyzeDeal(sample.intake, DEFAULT_SETTINGS, analyzedAt);
+    const analysis = outcome.analysis;
     const offer = analysis.kind === "report" ? analysis.offer : null;
     await db.insert(deal).values({
       id: crypto.randomUUID(),
@@ -39,6 +40,8 @@ async function writeSampleDeals(organizationId: string, userId: string, now: Dat
       exitStrategy: sample.intake.exitStrategy,
       intakeJson: JSON.stringify(sample.intake),
       reportJson: JSON.stringify(analysis),
+      compsJson: JSON.stringify(outcome.comps),
+      curationJson: "{}",
       targetOffer: offer?.target ?? null,
       walkAwayOffer: offer?.walkAway ?? null,
       confidence: analysis.kind === "report" ? analysis.confidence : null,

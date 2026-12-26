@@ -24,7 +24,7 @@ npm run dev
 
 Open [http://127.0.0.1:3847](http://127.0.0.1:3847).
 
-The demo comps provider needs no API key. The Land Portal provider needs a paid Land Portal API key (see Environment variables). `npm run seed` is idempotent: it creates or refreshes the demo workspace.
+Manual / CSV comps need no API key and are the default when `LAND_PORTAL_API_KEY` is unset. The Land Portal provider needs a paid Land Portal API key (see Environment variables). Demo samples stay gated behind demo mode. `npm run seed` is idempotent: it creates or refreshes the demo workspace.
 
 | | |
 | --- | --- |
@@ -67,7 +67,7 @@ Copy `.env.example` to `.env` and set `DATABASE_URL` before `npm run dev`. Sessi
 | `DATABASE_SSL_CA` | Optional. A PEM certificate to verify the database TLS chain. Without it TLS is on but the chain is not verified. |
 | `ALLOW_DEMO_DATA` | Optional. Set to `1` to show sample parcels and demo comps in production. Off by default so real workspaces only see real comps. |
 | `SHOW_DEMO_LOGIN` | Optional. Set to `1` to show the demo login on the sign-in page in production. |
-| `LAND_PORTAL_API_KEY` | Paid Land Portal API key. Required for the Land Portal comps provider; without it that option reports "not configured". Set it in Vercel env vars as Sensitive; never commit it. |
+| `LAND_PORTAL_API_KEY` | Paid Land Portal API key. Optional. When it is unset, new deals default to Manual / CSV comps. When it is set, Land Portal stays available and is the default. Set it in Vercel env vars as Sensitive; never commit it. |
 | `LAND_PORTAL_BASE_URL` | Optional. Defaults to `https://landportal.com/wp-json/lp-rest-api/v1`. |
 
 ## Deploy on Vercel
@@ -89,7 +89,7 @@ Dirt Check runs on any Postgres. Supabase and Neon are both supported; Neon host
 DATABASE_URL="postgresql://…:5432/postgres" npm run db:migrate
 ```
 
-The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected.
+The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected. Migration `0004_deal_comps_curation.sql` adds `compsJson` and `curationJson` on `deal` with `ADD COLUMN IF NOT EXISTS` and safe defaults, so existing deals keep loading.
 
 The shared demo login is hidden in production. To show it on a deploy, set `SHOW_DEMO_LOGIN=1`, then run `npm run seed`. Seed only a throwaway environment, because the demo password is public.
 
@@ -115,7 +115,8 @@ On the Coshocton fixture the after-cost line is still $15,850. Minimum profit of
 
 `lib/comps/index.ts` picks a provider from the deal.
 
-- `DemoCompsProvider` (`lib/comps/demo-provider.ts`) returns the Ohio fixtures, or synthetic filler.
+- `Manual / CSV Comps` (`lib/comps/manual-provider.ts`) underwrites sales the workspace imports or types. Download `/sample-comps.csv` for the column template. Headers are matched case-insensitively. These comps are labeled user-imported, never synthetic demo data.
+- `DemoCompsProvider` (`lib/comps/demo-provider.ts`) returns the Ohio fixtures, or synthetic filler. Demo mode only.
 - `LandPortalCompsProvider` (`lib/comps/land-portal.ts`) calls Land Portal's REST API and requires a paid Land Portal API key in `LAND_PORTAL_API_KEY`. Sequence:
   1. Resolve the parcel by APN and state with `GET /search?type=parcelnumb&query=&state=`.
   2. Read an existing comp report with `GET /reports?propertyid=&fips=`, or queue one with `POST /reports` and poll briefly.

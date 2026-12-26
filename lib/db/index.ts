@@ -47,7 +47,7 @@ function isLocalHost(url: string): boolean {
  *   fails against Supabase's private CA chain. TLS stays on; the chain is not
  *   verified. Set DATABASE_SSL_CA to a PEM string to verify it instead.
  */
-function poolConfig(url: string): PoolConfig {
+export function poolConfig(url: string): PoolConfig {
   const serverless = Boolean(process.env.VERCEL);
   const config: PoolConfig = {
     max: serverless ? 1 : 10,

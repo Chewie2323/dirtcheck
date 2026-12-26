@@ -19,7 +19,7 @@ export type TriState = (typeof TRI_STATES)[number];
 export const OWNER_TYPES = ["person", "estate", "trust", "company"] as const;
 export type OwnerType = (typeof OWNER_TYPES)[number];
 
-export const PROVIDERS = ["demo", "land_portal"] as const;
+export const PROVIDERS = ["demo", "land_portal", "manual"] as const;
 export type CompProviderId = (typeof PROVIDERS)[number];
 
 export type Confidence = "high" | "medium" | "low";
@@ -63,7 +63,7 @@ export interface LandComp {
   roadAccess: RoadAccess;
   floodShare: number;
   utilitiesNote: string;
-  source: "county" | "mls" | "demo" | "demo-synthetic";
+  source: "county" | "mls" | "demo" | "demo-synthetic" | "user-imported";
   armLength: boolean;
   hasHouse: boolean;
   bundle: boolean;
@@ -115,6 +115,12 @@ export interface LandPortalStub {
 }
 
 export type CompFetchResult = DemoFetch | LandPortalStub;
+
+export const PROVIDER_LABELS: Record<CompProviderId, string> = {
+  demo: "Demo samples",
+  land_portal: "Land Portal",
+  manual: "Manual / CSV Comps",
+};
 
 export const EXIT_LABELS: Record<ExitStrategy, string> = {
   wholesale: "Wholesale",

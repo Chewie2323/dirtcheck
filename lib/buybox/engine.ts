@@ -1,6 +1,14 @@
 import type { OrgSettings } from "../settings";
 import { clamp, median, roundDollar } from "../stats";
-import type { Confidence, DealIntake, ParcelHint } from "../types";
+import {
+  EXIT_LABELS,
+  EXIT_STRATEGIES,
+  type CompProviderId,
+  type Confidence,
+  type DealIntake,
+  type ExitStrategy,
+  type ParcelHint,
+} from "../types";
 import type { ReviewedComp, VerifiedSet } from "../comps/verify";
 
 export interface FeatureLine {
@@ -25,9 +33,22 @@ export interface RiskFlag {
   text: string;
 }
 
+export interface ExitComparison {
+  strategy: ExitStrategy;
+  label: string;
+  exitFactor: number;
+  exitValue: number | null;
+  walkAway: number | null;
+  target: number | null;
+  estimatedProfit: number | null;
+  minProfit: number;
+  afterCosts: number | null;
+  withheld: boolean;
+}
+
 export interface BuyBoxReport {
   kind: "report";
-  provider: "demo";
+  provider: CompProviderId;
   synthetic: boolean;
   analyzedAt: string;
   settings: OrgSettings;
@@ -76,6 +97,7 @@ export interface BuyBoxReport {
     walkAway: number | null;
     target: number | null;
   };
+  exits: ExitComparison[];
 }
 
 function floodShare(intake: DealIntake): number {
@@ -162,6 +184,68 @@ function scoreConfidence(
   return { level, reasons };
 }
 
+function offersForExit(input: {
+  strategy: ExitStrategy;
+  marketValue: number | null;
+  totalCosts: number;
+  settings: OrgSettings;
+  enough: boolean;
+  landlocked: boolean;
+  lowConfidence: boolean;
+}): ExitComparison {
+  const exitFactor = input.settings.exitFactors[input.strategy];
+  const minProfit = input.settings.minProfit[input.strategy];
+  const exitValue = input.marketValue == null ? null : roundDollar(input.marketValue * exitFactor);
+  const afterCosts = exitValue == null ? null : exitValue - input.totalCosts;
+  let walkAway = afterCosts == null ? null : roundDollar(afterCosts - minProfit);
+  if (
+    input.lowConfidence &&
+    walkAway != null &&
+    input.settings.lowConfidenceExtraDiscount > 0 &&
+    input.enough
+  ) {
+    walkAway = roundDollar(walkAway * (1 - input.settings.lowConfidenceExtraDiscount));
+  }
+  let target = walkAway == null ? null : roundDollar(walkAway * (1 - input.settings.openingDiscount));
+  if (target != null && walkAway != null && target > walkAway) target = walkAway;
+  const withheld =
+    !input.enough ||
+    input.landlocked ||
+    (walkAway != null && walkAway <= 0);
+  const estimatedProfit =
+    afterCosts == null || target == null ? null : roundDollar(afterCosts - target);
+  return {
+    strategy: input.strategy,
+    label: EXIT_LABELS[input.strategy],
+    exitFactor,
+    exitValue,
+    walkAway: withheld ? null : walkAway,
+    target: withheld ? null : target,
+    estimatedProfit: withheld ? null : estimatedProfit,
+    minProfit,
+    afterCosts,
+    withheld,
+  };
+}
+
+export function compareExits(report: Pick<BuyBoxReport, "exits" | "math" | "settings" | "kept" | "withheld"> & {
+  intakeLandlocked?: boolean;
+}): ExitComparison[] {
+  if (report.exits?.length === 4) return report.exits;
+  const enough = report.kept.length >= 3;
+  return EXIT_STRATEGIES.map((strategy) =>
+    offersForExit({
+      strategy,
+      marketValue: report.math.marketValue,
+      totalCosts: report.math.totalCosts,
+      settings: report.settings,
+      enough,
+      landlocked: Boolean(report.intakeLandlocked),
+      lowConfidence: false,
+    }),
+  );
+}
+
 export function buildBuyBox(input: {
   intake: DealIntake;
   parcel: ParcelHint;
@@ -170,6 +254,7 @@ export function buildBuyBox(input: {
   verified: VerifiedSet;
   settings: OrgSettings;
   asOf: Date;
+  provider?: CompProviderId;
 }): BuyBoxReport {
   const { intake, settings, verified } = input;
   const kept = verified.kept;
@@ -482,10 +567,21 @@ export function buildBuyBox(input: {
 
   const publishedTarget = withheld ? null : target;
   const publishedWalk = withheld ? null : walkAway;
+  const exits = EXIT_STRATEGIES.map((strategy) =>
+    offersForExit({
+      strategy,
+      marketValue,
+      totalCosts,
+      settings,
+      enough,
+      landlocked: intake.roadAccess === "landlocked",
+      lowConfidence: level === "low",
+    }),
+  );
 
   return {
     kind: "report",
-    provider: "demo",
+    provider: input.provider ?? input.intake.provider,
     synthetic: input.synthetic,
     analyzedAt: input.asOf.toISOString(),
     settings,
@@ -534,5 +630,6 @@ export function buildBuyBox(input: {
       walkAway,
       target,
     },
+    exits,
   };
 }

@@ -63,8 +63,8 @@ export default async function HomePage() {
               <p className="text-muted">APN and state for any U.S. county, acreage, and the intake answers from the seller call.</p>
             </li>
             <li>
-              <p className="font-medium">2. Pull real sold comps</p>
-              <p className="text-muted">Comps come from Land Portal, then get screened for distance, age, size, and outliers.</p>
+              <p className="font-medium">2. Bring real sold comps</p>
+              <p className="text-muted">Import a CSV or type sales yourself for $0, or pull Land Portal when a key is configured. Every set is screened for distance, age, size, and outliers.</p>
             </li>
             <li>
               <p className="font-medium">3. Get a range, not a guess</p>

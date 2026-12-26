@@ -29,6 +29,13 @@
       "when": 1794443892811,
       "tag": "0003_team_invites_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798248300000,
+      "tag": "0004_deal_comps_curation",
+      "breakpoints": true
     }
   ]
 }

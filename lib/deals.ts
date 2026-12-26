@@ -5,7 +5,8 @@ import type { Db } from "./db/types";
 
 /**
  * Every deal query takes the organization id and filters on it. This module is
- * the only place deals are read or deleted, so tenant scoping lives in one spot.
+ * the only place deals are read, updated, or deleted, so tenant scoping lives
+ * in one spot.
  */
 
 export async function listDeals(organizationId: string, database: Db = db) {
@@ -41,4 +42,16 @@ export async function getDeal(organizationId: string, id: string, database: Db =
 
 export async function deleteDeal(organizationId: string, id: string, database: Db = db) {
   await database.delete(deal).where(and(eq(deal.id, id), eq(deal.organizationId, organizationId)));
+}
+
+export async function updateDeal(
+  organizationId: string,
+  id: string,
+  values: Partial<typeof deal.$inferInsert>,
+  database: Db = db,
+) {
+  await database
+    .update(deal)
+    .set(values)
+    .where(and(eq(deal.id, id), eq(deal.organizationId, organizationId)));
 }
