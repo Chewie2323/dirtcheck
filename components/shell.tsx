@@ -24,6 +24,9 @@ export function Shell({ workspace, children }: { workspace: Workspace; children:
             <Link className="rounded-md px-3 py-2 hover:bg-paper-2" href="/deals/new">
               New deal
             </Link>
+            <Link className="rounded-md px-3 py-2 hover:bg-paper-2" href="/deals/batch">
+              Batch screen
+            </Link>
             <Link className="rounded-md px-3 py-2 hover:bg-paper-2" href="/team">
               Team
             </Link>

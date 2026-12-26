@@ -98,6 +98,9 @@ export interface BuyBoxReport {
     target: number | null;
   };
   exits: ExitComparison[];
+  /** comps = verified sales; baseline = imported $/acre, labeled, never fake comps. */
+  valueSource?: "comps" | "baseline";
+  baselinePricePerAcre?: number | null;
 }
 
 function floodShare(intake: DealIntake): number {
@@ -230,9 +233,10 @@ function offersForExit(input: {
 
 export function compareExits(report: Pick<BuyBoxReport, "exits" | "math" | "settings" | "kept" | "withheld"> & {
   intakeLandlocked?: boolean;
+  valueSource?: BuyBoxReport["valueSource"];
 }): ExitComparison[] {
   if (report.exits?.length === 4) return report.exits;
-  const enough = report.kept.length >= 3;
+  const enough = report.kept.length >= 3 || report.valueSource === "baseline";
   return EXIT_STRATEGIES.map((strategy) =>
     offersForExit({
       strategy,
@@ -631,5 +635,275 @@ export function buildBuyBox(input: {
       target,
     },
     exits,
+    valueSource: "comps",
+    baselinePricePerAcre: null,
+  };
+}
+
+/**
+ * Underwrite from an imported baseline $/acre when no matching comps were
+ * uploaded. The number is labeled as a baseline, never as verified sales.
+ */
+export function buildBuyBoxFromBaseline(input: {
+  intake: DealIntake;
+  parcel: ParcelHint;
+  baselinePricePerAcre: number;
+  settings: OrgSettings;
+  asOf: Date;
+  providerNotes?: string[];
+}): BuyBoxReport {
+  const { intake, settings } = input;
+  const baseline = input.baselinePricePerAcre;
+  const steps: MathStep[] = [];
+  const flags: RiskFlag[] = [];
+
+  steps.push({
+    step: 1,
+    title: "Baseline price per acre",
+    detail: `No matching county comps were uploaded for this parcel. Market value uses the imported baseline of $${Math.round(baseline).toLocaleString("en-US")}/acre. This is not a verified comp set.`,
+    result: `$${Math.round(baseline).toLocaleString("en-US")}/ac`,
+  });
+
+  steps.push({
+    step: 2,
+    title: "Size adjustment",
+    detail: "Skipped. Size elasticity needs verified comps with acreage. The baseline $/acre is used as entered.",
+    result: "—",
+  });
+
+  const share = floodShare(intake);
+  const utilities = utilityKey(intake);
+  const featureLines: FeatureLine[] = [
+    {
+      label: `Road access: ${intake.roadAccess.replaceAll("_", " ")}`,
+      fraction: settings.accessAdjustments[intake.roadAccess],
+    },
+    {
+      label: `Flood share ${Math.round(share * 100)}% × penalty ${settings.floodPenaltyPerShare}`,
+      fraction: -share * settings.floodPenaltyPerShare,
+    },
+    {
+      label: utilityLabel(utilities),
+      fraction: settings.utilityAdjustments[utilities],
+    },
+  ];
+  if (intake.hoa === "yes") {
+    featureLines.push({ label: "HOA or recorded restrictions", fraction: settings.hoaAdjustment });
+  }
+  if (intake.clearTitle === "no") {
+    featureLines.push({ label: "Title is not clear", fraction: settings.unclearTitleAdjustment });
+  }
+  const featureRaw = featureLines.reduce((sum, line) => sum + line.fraction, 0);
+  const featureAdjustment = clamp(featureRaw, settings.featureClamp.min, settings.featureClamp.max);
+  const adjustedPrice = baseline * (1 + featureAdjustment);
+  const featureDetail = featureLines
+    .map((line) => `${line.label} ${line.fraction >= 0 ? "+" : ""}${(line.fraction * 100).toFixed(1)}%`)
+    .join("; ");
+  steps.push({
+    step: 3,
+    title: "Feature adjustments",
+    detail: `${featureDetail}. Adjustments add together, then the total is clamped to ${Math.round(settings.featureClamp.min * 100)}% … ${Math.round(settings.featureClamp.max * 100)}%.`,
+    result: `${featureAdjustment >= 0 ? "+" : ""}${(featureAdjustment * 100).toFixed(1)}% → $${Math.round(adjustedPrice).toLocaleString("en-US")}/ac`,
+  });
+
+  const marketValue = roundDollar(adjustedPrice * intake.acres);
+  steps.push({
+    step: 4,
+    title: "Market value",
+    detail: `Baseline-adjusted price per acre × ${intake.acres} subject acres. Labeled baseline, not a comp-indicated retail value.`,
+    result: `$${marketValue.toLocaleString("en-US")}`,
+  });
+
+  const exitFactor = settings.exitFactors[intake.exitStrategy];
+  const exitValue = roundDollar(marketValue * exitFactor);
+  steps.push({
+    step: 5,
+    title: "Exit factor",
+    detail: `${intake.exitStrategy.replaceAll("_", " ")} factor ${exitFactor} from this workspace, applied to baseline market value.`,
+    result: `$${exitValue.toLocaleString("en-US")}`,
+  });
+
+  const costLines: CostLine[] = [];
+  if (intake.backTaxes > 0) costLines.push({ label: "Back taxes", amount: intake.backTaxes });
+  if (intake.liens > 0) costLines.push({ label: "Liens entered on the intake", amount: intake.liens });
+  if (intake.mortgage > 0) costLines.push({ label: "Mortgage payoff entered on the intake", amount: intake.mortgage });
+  costLines.push({ label: "Closing and title (workspace default)", amount: settings.costs.closingTitle });
+  if (intake.survey === "yes") {
+    costLines.push({ label: "Survey (on file, so $0)", amount: 0 });
+  } else {
+    costLines.push({ label: "Survey (workspace default)", amount: settings.costs.survey });
+  }
+  if (settings.costs.holding > 0) {
+    costLines.push({ label: "Holding (workspace default)", amount: settings.costs.holding });
+  }
+  const totalCosts = costLines.reduce((sum, line) => sum + line.amount, 0);
+  const afterCosts = exitValue - totalCosts;
+  steps.push({
+    step: 6,
+    title: "Minus costs",
+    detail:
+      costLines.map((line) => `${line.label} $${Math.round(line.amount).toLocaleString("en-US")}`).join(" + ") +
+      `. Exit value minus these costs, before minimum profit.`,
+    result: `$${Math.round(afterCosts).toLocaleString("en-US")}`,
+  });
+
+  const minProfit = settings.minProfit[intake.exitStrategy];
+  let walkAway = roundDollar(afterCosts - minProfit);
+  let lowConfidenceHaircut = 0;
+  if (walkAway != null && settings.lowConfidenceExtraDiscount > 0) {
+    lowConfidenceHaircut = settings.lowConfidenceExtraDiscount;
+    walkAway = roundDollar(walkAway * (1 - lowConfidenceHaircut));
+  }
+  let target = walkAway == null ? null : roundDollar(walkAway * (1 - settings.openingDiscount));
+  if (target != null && walkAway != null && target > walkAway) target = walkAway;
+
+  const reasons = [
+    "Confidence is low because this screen used an imported baseline $/acre, not verified comps.",
+    "A person still signs off before anyone quotes a number.",
+  ];
+  const level: Confidence = "low";
+
+  steps.push({
+    step: 7,
+    title: "Minimum profit and offer range",
+    detail: `Minimum profit for this exit is $${Math.round(minProfit).toLocaleString("en-US")}. Walk-away = after costs − minimum profit. Target opening = walk-away × (1 − ${Math.round(settings.openingDiscount * 100)}% opening discount). Low confidence also shaves the walk-away by ${Math.round(lowConfidenceHaircut * 100)}%.`,
+    result:
+      walkAway == null || target == null
+        ? "No offer"
+        : `Target $${target.toLocaleString("en-US")} · walk-away $${walkAway.toLocaleString("en-US")}`,
+  });
+  steps.push({
+    step: 8,
+    title: "Confidence",
+    detail: reasons.join(" "),
+    result: "Low",
+  });
+
+  flags.push({
+    severity: "watch",
+    text: `Baseline $/acre of $${Math.round(baseline).toLocaleString("en-US")} was used because no matching county comps were uploaded. This is not a verified market opinion.`,
+  });
+
+  if (intake.roadAccess === "landlocked") {
+    flags.push({
+      severity: "stop",
+      text: "Landlocked. Do not offer until a recorded, buildable access is in the file.",
+    });
+  } else if (intake.roadAccess === "easement") {
+    flags.push({
+      severity: "watch",
+      text: "Access is an easement. Confirm it is recorded, runs with the land, and is wide enough to build.",
+    });
+  }
+  if (share >= 0.2) {
+    flags.push({
+      severity: "watch",
+      text: `About ${Math.round(share * 100)}% flood or standing water was priced as a feature hit. Confirm FEMA and what actually holds water.`,
+    });
+  }
+  if (intake.backTaxes > 0) {
+    flags.push({
+      severity: "info",
+      text: `Back taxes of $${Math.round(intake.backTaxes).toLocaleString("en-US")} are in the cost stack. Confirm the payoff.`,
+    });
+  }
+
+  let withheld = false;
+  let withholdReason: string | null = null;
+  if (intake.roadAccess === "landlocked") {
+    withheld = true;
+    withholdReason = "Landlocked parcels do not get an offer from this worksheet.";
+  }
+  if (walkAway != null && walkAway <= 0 && intake.roadAccess !== "landlocked") {
+    withheld = true;
+    withholdReason = "After costs and minimum profit, the walk-away is not positive.";
+  }
+  if (withheld && withholdReason) {
+    flags.unshift({ severity: "stop", text: withholdReason });
+  } else {
+    flags.unshift({
+      severity: "stop",
+      text: "Human review before this range is quoted to anyone.",
+    });
+  }
+  if (!withheld && intake.askingPrice != null && walkAway != null && intake.askingPrice > walkAway) {
+    flags.push({
+      severity: "watch",
+      text: `The seller's ask ($${Math.round(intake.askingPrice).toLocaleString("en-US")}) is above the walk-away.`,
+    });
+  }
+
+  const publishedTarget = withheld ? null : target;
+  const publishedWalk = withheld ? null : walkAway;
+  const exits = EXIT_STRATEGIES.map((strategy) =>
+    offersForExit({
+      strategy,
+      marketValue,
+      totalCosts,
+      settings,
+      enough: true,
+      landlocked: intake.roadAccess === "landlocked",
+      lowConfidence: true,
+    }),
+  );
+
+  return {
+    kind: "report",
+    provider: "manual",
+    synthetic: false,
+    analyzedAt: input.asOf.toISOString(),
+    settings,
+    parcelNotes: input.providerNotes ?? [
+      "Screened from an imported baseline $/acre. No county comps were matched to this parcel.",
+    ],
+    verificationNotes: [
+      "Baseline $/acre path. Dirt Check did not invent comps to fill the verified set.",
+    ],
+    kept: [],
+    rejected: [],
+    band: null,
+    steps,
+    flags,
+    confidence: level,
+    confidenceReasons: reasons,
+    humanReview: true,
+    withheld,
+    withholdReason,
+    offer: {
+      target: publishedTarget,
+      walkAway: publishedWalk,
+      marketValue,
+      adjustedPricePerAcre: adjustedPrice,
+      calculatedTarget: target,
+      calculatedWalkAway: walkAway,
+    },
+    math: {
+      pricesPerAcre: [],
+      droppedPricesPerAcre: [],
+      medianPricePerAcre: baseline,
+      averageCompAcres: null,
+      sizeAdjustment: 0,
+      pricePerAcreAfterSize: baseline,
+      featureLines,
+      featureAdjustment,
+      adjustedPricePerAcre: adjustedPrice,
+      marketValue,
+      exitFactor,
+      exitValue,
+      costLines,
+      totalCosts,
+      afterCosts,
+      minProfit,
+      openingDiscount: settings.openingDiscount,
+      lowConfidenceHaircut,
+      spread: null,
+      maxMiles: null,
+      maxMonths: null,
+      walkAway,
+      target,
+    },
+    exits,
+    valueSource: "baseline",
+    baselinePricePerAcre: baseline,
   };
 }

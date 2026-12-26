@@ -4,11 +4,11 @@ import { after, before, describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { deleteDeal, getDeal, listDeals } from "./deals";
+import { deleteDeal, getDeal, listDeals, updateDeal } from "./deals";
 import * as schema from "./db/schema";
 import type { Db } from "./db/types";
 import { acceptInvite, createInvite, findInvite, listMembers, removeMember, revokeInvite } from "./invites";
-import { canDeleteDeal, canManageMember, invitableRoles } from "./permissions";
+import { canDeleteDeal, canManageMember, canUpdateDeal, invitableRoles } from "./permissions";
 import { provisionWorkspace } from "./provision";
 import { consumeRateLimit } from "./rate-limit";
 
@@ -37,7 +37,8 @@ async function addDeal(organizationId: string, createdBy: string, address: strin
     exitStrategy: "wholesale",
     intakeJson: "{}",
     reportJson: "{}",
-    status: "ready",
+    status: "underwritten",
+    notes: "",
     createdAt: now,
     updatedAt: now,
   });
@@ -68,6 +69,10 @@ describe("multi-tenant behavior on a real Postgres schema", () => {
     await deleteDeal(orgB, dealA, db);
     assert.equal((await listDeals(orgA, db)).length, 1, "B cannot delete A's deal");
     assert.ok(await getDeal(orgA, dealA, db));
+    await updateDeal(orgB, dealA, { status: "passed", notes: "hijack" }, db);
+    const still = await getDeal(orgA, dealA, db);
+    assert.equal(still?.status, "underwritten");
+    assert.equal(still?.notes, "");
   });
 
   it("invites: one-time link, matching email, role limits", async () => {
@@ -186,6 +191,8 @@ describe("permissions", () => {
     assert.equal(canDeleteDeal("member", "u1", "u1"), true);
     assert.equal(canDeleteDeal("member", "u1", "u2"), false);
     assert.equal(canDeleteDeal("admin", "u1", "u2"), true);
+    assert.equal(canUpdateDeal("member"), true);
+    assert.equal(canUpdateDeal("owner"), true);
   });
 });
 
