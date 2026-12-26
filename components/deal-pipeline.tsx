@@ -38,7 +38,7 @@ export function DealPipelinePanel({
   const spreadWalk = spreadVsOffer(sellerAskingPrice, walkAwayOffer);
 
   return (
-    <section className="space-y-4 rounded-lg border border-line bg-card p-4">
+    <section className="print-hidden space-y-4 rounded-lg border border-line bg-card p-4">
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Pipeline</h2>
         <p className="mt-1 text-sm leading-6 text-muted">

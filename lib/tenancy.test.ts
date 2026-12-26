@@ -8,7 +8,7 @@ import { deleteDeal, getDeal, listDeals, updateDeal } from "./deals";
 import * as schema from "./db/schema";
 import type { Db } from "./db/types";
 import { acceptInvite, createInvite, findInvite, listMembers, removeMember, revokeInvite } from "./invites";
-import { canDeleteDeal, canManageMember, canUpdateDeal, invitableRoles } from "./permissions";
+import { canDeleteDeal, canManageMember, canShareDeal, canUpdateDeal, invitableRoles } from "./permissions";
 import { provisionWorkspace } from "./provision";
 import { consumeRateLimit } from "./rate-limit";
 
@@ -193,6 +193,8 @@ describe("permissions", () => {
     assert.equal(canDeleteDeal("admin", "u1", "u2"), true);
     assert.equal(canUpdateDeal("member"), true);
     assert.equal(canUpdateDeal("owner"), true);
+    assert.equal(canShareDeal("member"), true);
+    assert.equal(canShareDeal("admin"), true);
   });
 });
 

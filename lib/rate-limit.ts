@@ -72,4 +72,5 @@ export const LIMITS = {
   loginPerEmail: { max: 8, windowSeconds: 600 },
   signupPerIp: { max: 5, windowSeconds: 3600 },
   inviteAcceptPerIp: { max: 30, windowSeconds: 600 },
+  shareViewPerIp: { max: 60, windowSeconds: 600 },
 } satisfies Record<string, Limit>;

@@ -43,6 +43,13 @@
       "when": 1798249662407,
       "tag": "0005_deal_pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798252800000,
+      "tag": "0006_deal_share",
+      "breakpoints": true
     }
   ]
 }

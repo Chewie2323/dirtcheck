@@ -19,7 +19,7 @@ import { intakeFromFormData } from "./intake";
 import type { DealIntake, LandComp } from "./types";
 import { safeNext } from "./next-path";
 import { acceptInvite, createInvite, removeMember, revokeInvite } from "./invites";
-import { canDeleteDeal, canManageWorkspace, canUpdateDeal } from "./permissions";
+import { canDeleteDeal, canManageWorkspace, canShareDeal, canUpdateDeal } from "./permissions";
 import {
   isPipelineStatus,
   normalizePipelineStatus,
@@ -30,6 +30,12 @@ import { parseCountyCompsCsv, screenParcels, type ScreenedParcel } from "./batch
 import { provisionWorkspace } from "./provision";
 import { clientIp } from "./request";
 import { LIMITS, consumeRateLimit, limitMessage } from "./rate-limit";
+import {
+  enableDealShare,
+  regenerateDealShare,
+  revokeDealShare,
+  setDealShareHideOffers,
+} from "./share";
 import { DEFAULT_SETTINGS } from "./settings";
 import { settingsFromFormData } from "./settings-form";
 import { appBaseUrl } from "./url";
@@ -721,6 +727,50 @@ export async function removeMemberAction(formData: FormData): Promise<void> {
     targetUserId: String(formData.get("userId") || ""),
   });
   redirect("/team");
+}
+
+function hideOffersFromForm(formData: FormData): boolean {
+  return String(formData.get("hideOffers") || "") === "1";
+}
+
+export async function enableDealShareAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  if (!canShareDeal(workspace.role)) redirect(`/deals/${id}`);
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) redirect("/deals");
+  await enableDealShare(workspace.organization.id, id, hideOffersFromForm(formData));
+  redirect(`/deals/${id}`);
+}
+
+export async function updateDealShareAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  if (!canShareDeal(workspace.role)) redirect(`/deals/${id}`);
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) redirect("/deals");
+  await setDealShareHideOffers(workspace.organization.id, id, hideOffersFromForm(formData));
+  redirect(`/deals/${id}`);
+}
+
+export async function regenerateDealShareAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  if (!canShareDeal(workspace.role)) redirect(`/deals/${id}`);
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) redirect("/deals");
+  await regenerateDealShare(workspace.organization.id, id, hideOffersFromForm(formData));
+  redirect(`/deals/${id}`);
+}
+
+export async function revokeDealShareAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  const id = String(formData.get("dealId") || "");
+  if (!canShareDeal(workspace.role)) redirect(`/deals/${id}`);
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) redirect("/deals");
+  await revokeDealShare(workspace.organization.id, id);
+  redirect(`/deals/${id}`);
 }
 
 export async function acceptInviteAction(formData: FormData): Promise<void> {

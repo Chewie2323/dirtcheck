@@ -6,7 +6,7 @@ import type { Workspace } from "@/lib/workspace";
 export function Shell({ workspace, children }: { workspace: Workspace; children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
-      <header className="border-b border-line bg-card/90 backdrop-blur">
+      <header className="print-hidden border-b border-line bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
           <Link href="/deals" className="flex items-center gap-2">
             <Mark />
@@ -43,7 +43,7 @@ export function Shell({ workspace, children }: { workspace: Workspace; children:
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">{children}</main>
-      <footer className="mx-auto max-w-6xl px-4 pb-10 text-xs leading-5 text-muted sm:px-6">
+      <footer className="print-hidden mx-auto max-w-6xl px-4 pb-10 text-xs leading-5 text-muted sm:px-6">
         Interested-lead underwriting only. Offer prices stay out of cold texts, mailers, and dialer scripts.
       </footer>
     </div>

@@ -52,3 +52,28 @@ body {
 ::selection {
   background: #cfe0ef;
 }
+
+@media print {
+  body {
+    background: #fff;
+    background-image: none;
+  }
+
+  .print-hidden {
+    display: none !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  a[href]::after {
+    content: none !important;
+  }
+
+  .packet-sheet {
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
