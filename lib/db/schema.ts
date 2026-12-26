@@ -132,10 +132,18 @@ export const deal = pgTable(
     status: text("status").notNull().default("underwritten"),
     notes: text("notes").notNull().default(""),
     sellerAskingPrice: numeric("sellerAskingPrice", { precision: 14, scale: 2, mode: "number" }),
+    /** Public read-only packet token. Null when sharing is off or revoked. */
+    shareToken: text("shareToken"),
+    shareEnabledAt: timestamp("shareEnabledAt", { withTimezone: true, mode: "date" }),
+    /** When true, the public packet shows market value and comps only. */
+    shareHideOffers: boolean("shareHideOffers").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("deal_org_updated").on(table.organizationId, table.updatedAt)],
+  (table) => [
+    index("deal_org_updated").on(table.organizationId, table.updatedAt),
+    uniqueIndex("deal_share_token").on(table.shareToken),
+  ],
 );
 
 /**

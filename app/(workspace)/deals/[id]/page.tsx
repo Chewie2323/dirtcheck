@@ -1,11 +1,15 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DealPipelinePanel } from "@/components/deal-pipeline";
+import { DealSharePanel } from "@/components/deal-share-panel";
 import { ReportView, StubView } from "@/components/report-view";
 import { compsFromDealRow, curationFromDealRow, type StoredAnalysis } from "@/lib/analyze";
 import { getDeal } from "@/lib/deals";
-import { canDeleteDeal } from "@/lib/permissions";
+import { canDeleteDeal, canShareDeal } from "@/lib/permissions";
 import { sellerAskingFromDeal } from "@/lib/pipeline";
+import { getDealShareState } from "@/lib/share";
 import type { DealIntake, LandComp } from "@/lib/types";
+import { appBaseUrl } from "@/lib/url";
 import { requireWorkspace } from "@/lib/workspace";
 
 export const metadata = { title: "Buy box" };
@@ -31,6 +35,8 @@ export default async function DealPage({
   if (!row?.reportJson) notFound();
   const intake = JSON.parse(row.intakeJson) as DealIntake;
   const analysis = JSON.parse(row.reportJson) as StoredAnalysis;
+  const share = canShareDeal(workspace.role) ? await getDealShareState(workspace.organization.id, row.id) : null;
+  const shareUrl = share?.token ? `${appBaseUrl()}/share/${share.token}` : null;
   const pipeline = (
     <DealPipelinePanel
       dealId={row.id}
@@ -43,9 +49,25 @@ export default async function DealPage({
       saved={saved === "1"}
     />
   );
+  const packetActions = (
+    <div className="print-hidden flex flex-wrap gap-3">
+      <Link
+        href={`/deals/${row.id}/packet`}
+        className="inline-flex h-10 items-center rounded-md bg-pine px-4 text-sm font-medium text-paper"
+      >
+        Print / Save PDF
+      </Link>
+    </div>
+  );
+  const sharePanel =
+    share && canShareDeal(workspace.role) ? (
+      <DealSharePanel dealId={row.id} share={share} shareUrl={shareUrl} />
+    ) : null;
   if (analysis.kind === "stub") {
     return (
       <div className="space-y-6">
+        {packetActions}
+        {sharePanel}
         {pipeline}
         <StubView intake={intake} analysis={analysis} />
       </div>
@@ -53,6 +75,8 @@ export default async function DealPage({
   }
   return (
     <div className="space-y-6">
+      {packetActions}
+      {sharePanel}
       {pipeline}
       <ReportView
         dealId={row.id}

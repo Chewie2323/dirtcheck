@@ -56,7 +56,15 @@ export function ReportView({
             {report.provider ? ` · ${PROVIDER_LABELS[report.provider] ?? report.provider}` : ""}
           </p>
         </div>
-        <Badge tone={confidenceTone}>{report.confidence} confidence</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={confidenceTone}>{report.confidence} confidence</Badge>
+          <Link
+            href={`/deals/${dealId}/packet`}
+            className="print-hidden inline-flex h-10 items-center rounded-md border border-line bg-card px-4 text-sm font-medium"
+          >
+            Print / Save PDF
+          </Link>
+        </div>
       </div>
 
       <ComplianceNote />
@@ -203,7 +211,9 @@ export function ReportView({
         </div>
       </div>
 
-      <DealCuration dealId={dealId} intake={intake} comps={comps} curation={curation} />
+      <div className="print-hidden">
+        <DealCuration dealId={dealId} intake={intake} comps={comps} curation={curation} />
+      </div>
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">Verified comps</h2>
@@ -240,7 +250,7 @@ export function ReportView({
         </div>
       </section>
 
-      <div className="flex flex-wrap gap-3">
+      <div className="print-hidden flex flex-wrap gap-3">
         <form action={rerunDealAction}>
           <input type="hidden" name="dealId" value={dealId} />
           <button className="h-10 rounded-md bg-pine px-4 text-sm font-medium text-paper" type="submit">

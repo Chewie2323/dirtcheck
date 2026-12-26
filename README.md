@@ -89,7 +89,7 @@ Dirt Check runs on any Postgres. Supabase and Neon are both supported; Neon host
 DATABASE_URL="postgresql://…:5432/postgres" npm run db:migrate
 ```
 
-The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected. Migration `0004_deal_comps_curation.sql` adds `compsJson` and `curationJson` on `deal` with `ADD COLUMN IF NOT EXISTS` and safe defaults, so existing deals keep loading. Migration `0005_deal_pipeline.sql` adds `notes` and `sellerAskingPrice`, defaults `status` to `underwritten`, and maps earlier analysis statuses (`ready`, `review`, `withheld`, `stub`) onto the pipeline.
+The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected. Migration `0004_deal_comps_curation.sql` adds `compsJson` and `curationJson` on `deal` with `ADD COLUMN IF NOT EXISTS` and safe defaults, so existing deals keep loading. Migration `0005_deal_pipeline.sql` adds `notes` and `sellerAskingPrice`, defaults `status` to `underwritten`, and maps earlier analysis statuses (`ready`, `review`, `withheld`, `stub`) onto the pipeline. Migration `0006_deal_share.sql` adds `shareToken`, `shareEnabledAt`, and `shareHideOffers` so a workspace can publish a revocable read-only packet at `/share/[token]`.
 
 The shared demo login is hidden in production. To show it on a deploy, set `SHOW_DEMO_LOGIN=1`, then run `npm run seed`. Seed only a throwaway environment, because the demo password is public.
 
@@ -143,9 +143,13 @@ A user belongs to a workspace through `membership`, with a role: `owner`, `admin
 
 `lib/db/index.ts` is the only connection point. Tables are `user`, `session`, `account`, `verification`, `organization`, `membership`, `org_settings`, and `deal`. The buy-box engine and comps providers do not import the database.
 
+**Share links.** Any workspace member can create a public read-only packet for a saved deal. The token is 32 cryptographically random bytes. `/share/[token]` does not require login, never includes internal notes or other workspace deals, and returns 404 after the link is revoked or regenerated. The share toggle can hide offer prices and show market value and comps only.
+
+**Print.** Every saved deal report has **Print / Save PDF**, which opens a packet with workspace name, subject parcel facts, confidence and flags, the four-exit table, market-value math, and verified comps.
+
 ## What this build does not do
 
-PropStream, Regrid, county scrapers, Stripe or any billing and plan limits, transactional email (invites are links, and there is no password reset or email verification), audit logs, workspace deletion, CRM sync, PDF export, and mobile apps. Those are the next steps before charging customers. `/deals` can export the current workspace pipeline as CSV.
+PropStream, Regrid, county scrapers, Stripe or any billing and plan limits, transactional email (invites are links, and there is no password reset or email verification), audit logs, workspace deletion, CRM sync, and mobile apps. Those are the next steps before charging customers. `/deals` can export the current workspace pipeline as CSV. Saved deal reports can be printed or saved as PDF from the browser, and shared as a revocable read-only packet.
 
 
 Deployed from main via the Vercel Git integration.

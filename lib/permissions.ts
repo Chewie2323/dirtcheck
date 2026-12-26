@@ -32,3 +32,8 @@ export function canDeleteDeal(role: string, userId: string, createdBy: string): 
 export function canUpdateDeal(role: string): boolean {
   return role === "owner" || role === "admin" || role === "member";
 }
+
+/** Any workspace member can create, copy, regenerate, or revoke a deal share link. */
+export function canShareDeal(role: string): boolean {
+  return canUpdateDeal(role);
+}

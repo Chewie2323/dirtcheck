@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     default: "Dirt Check",
     template: "%s · Dirt Check",
   },
-  description: "Vacant-land comps and buy-box underwriting for leads who are already interested.",
+  description: "Underwrite any U.S. vacant-land parcel in minutes with CSV comps, four-exit buy-box math, batch screening, and shareable dispo packets.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
