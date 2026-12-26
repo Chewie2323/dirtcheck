@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
-  analysisStatus,
   analyzeDeal,
   compsFromDealRow,
   curationFromDealRow,
@@ -15,12 +14,19 @@ import { EMPTY_CURATION, curationFromForm, type CompCuration } from "./comps/cur
 import { normalizeStoredComp, parseManualCompsJson } from "./comps/csv";
 import { db } from "./db";
 import { deal, membership, orgSettings, organization, user } from "./db/schema";
-import { deleteDeal, getDeal, updateDeal } from "./deals";
+import { deleteDeal, getDeal, listDeals, updateDeal } from "./deals";
 import { intakeFromFormData } from "./intake";
 import type { DealIntake, LandComp } from "./types";
 import { safeNext } from "./next-path";
 import { acceptInvite, createInvite, removeMember, revokeInvite } from "./invites";
-import { canDeleteDeal, canManageWorkspace } from "./permissions";
+import { canDeleteDeal, canManageWorkspace, canUpdateDeal } from "./permissions";
+import {
+  isPipelineStatus,
+  normalizePipelineStatus,
+  pipelineStatusFromAnalysis,
+} from "./pipeline";
+import { parseParcelCsv } from "./batch/parcels";
+import { parseCountyCompsCsv, screenParcels, type ScreenedParcel } from "./batch/screen";
 import { provisionWorkspace } from "./provision";
 import { clientIp } from "./request";
 import { LIMITS, consumeRateLimit, limitMessage } from "./rate-limit";
@@ -244,7 +250,7 @@ async function saveDeal(input: {
     targetOffer: offer?.target ?? null,
     walkAwayOffer: offer?.walkAway ?? null,
     confidence: input.analysis.kind === "report" ? input.analysis.confidence : null,
-    status: analysisStatus(input.analysis),
+    sellerAskingPrice: intake.askingPrice,
     updatedAt: now,
   };
   if (input.dealId) {
@@ -257,6 +263,8 @@ async function saveDeal(input: {
     organizationId: input.organizationId,
     createdBy: input.userId,
     createdAt: now,
+    status: pipelineStatusFromAnalysis(input.analysis.kind),
+    notes: "",
     ...values,
   });
   return id;
@@ -426,14 +434,228 @@ function formDataFromIntake(intake: Record<string, unknown>): FormData {
   return formData;
 }
 
+function parseMoneyOrNull(raw: string): number | null | undefined {
+  const cleaned = raw.replace(/[$,\s]/g, "");
+  if (!cleaned) return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || value < 0 || value > 100_000_000) return undefined;
+  return value;
+}
+
+export async function updateDealPipelineAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const workspace = await requireWorkspace();
+  if (!canUpdateDeal(workspace.role)) return { error: "You cannot update deals in this workspace." };
+  const id = String(formData.get("dealId") || "");
+  const row = await getDeal(workspace.organization.id, id);
+  if (!row) return { error: "That deal is not in this workspace." };
+
+  const statusRaw = String(formData.get("status") || "");
+  const status = isPipelineStatus(statusRaw) ? statusRaw : normalizePipelineStatus(row.status);
+  const notes = String(formData.get("notes") || "").slice(0, 4000);
+  const asking = parseMoneyOrNull(String(formData.get("sellerAskingPrice") || ""));
+  if (asking === undefined) return { error: "Seller asking price needs to be blank or a positive amount." };
+
+  let intakeJson = row.intakeJson;
+  try {
+    const intake = JSON.parse(row.intakeJson) as DealIntake;
+    intake.askingPrice = asking;
+    intakeJson = JSON.stringify(intake);
+  } catch {
+    // Keep the stored intake if it cannot be parsed; the asking column still updates.
+  }
+
+  await updateDeal(workspace.organization.id, id, {
+    status,
+    notes,
+    sellerAskingPrice: asking,
+    intakeJson,
+    updatedAt: new Date(),
+  });
+  redirect(`/deals/${id}?saved=1`);
+}
+
+export async function updateDealStatusAction(formData: FormData): Promise<void> {
+  const workspace = await requireWorkspace();
+  if (!canUpdateDeal(workspace.role)) redirect("/deals");
+  const id = String(formData.get("dealId") || "");
+  const statusRaw = String(formData.get("status") || "");
+  const row = await getDeal(workspace.organization.id, id);
+  if (row && isPipelineStatus(statusRaw)) {
+    await updateDeal(workspace.organization.id, id, {
+      status: statusRaw,
+      updatedAt: new Date(),
+    });
+  }
+  redirect("/deals");
+}
+
 export async function deleteDealAction(formData: FormData): Promise<void> {
   const workspace = await requireWorkspace();
   const id = String(formData.get("dealId") || "");
+  if (formData.get("confirmDelete") !== "1") redirect(`/deals/${id}`);
   const row = await getDeal(workspace.organization.id, id);
   if (row && canDeleteDeal(workspace.role, workspace.user.id, row.createdBy)) {
     await deleteDeal(workspace.organization.id, id);
   }
   redirect("/deals");
+}
+
+export interface BatchScreenState extends ActionState {
+  results?: ScreenedParcel[];
+  parseErrors?: string[];
+  savedCount?: number;
+}
+
+export async function screenBatchAction(_prev: BatchScreenState, formData: FormData): Promise<BatchScreenState> {
+  const workspace = await requireWorkspace();
+  const parcelsCsv = String(formData.get("parcelsCsv") || "");
+  const compsCsv = String(formData.get("compsCsv") || "");
+  if (!parcelsCsv.trim()) return { error: "Upload a CSV of candidate parcels." };
+
+  const parsed = parseParcelCsv(parcelsCsv);
+  if (parsed.parcels.length === 0) {
+    return { error: parsed.errors[0] || "No parcel rows could be read from that CSV.", parseErrors: parsed.errors };
+  }
+
+  const fallbackCounty = parsed.parcels.find((parcel) => parcel.county)?.county ?? "";
+  const fallbackState = parsed.parcels.find((parcel) => parcel.state)?.state ?? "";
+  const comps = compsCsv.trim()
+    ? parseCountyCompsCsv(compsCsv, { county: fallbackCounty, state: fallbackState })
+    : { comps: [], errors: [] };
+
+  try {
+    const results = await screenParcels(parsed.parcels, comps.comps, workspace.settings, new Date());
+    return {
+      results,
+      parseErrors: [...parsed.errors, ...comps.errors],
+    };
+  } catch (error) {
+    console.error(error);
+    return { error: "The batch screen failed. No deals were saved." };
+  }
+}
+
+export async function saveBatchDealsAction(_prev: BatchScreenState, formData: FormData): Promise<BatchScreenState> {
+  const workspace = await requireWorkspace();
+  if (!canUpdateDeal(workspace.role)) return { error: "You cannot save deals in this workspace." };
+
+  const parcelsCsv = String(formData.get("parcelsCsv") || "");
+  const compsCsv = String(formData.get("compsCsv") || "");
+  if (!parcelsCsv.trim()) return { error: "Upload a CSV of candidate parcels and screen them before saving." };
+
+  const parsed = parseParcelCsv(parcelsCsv);
+  if (parsed.parcels.length === 0) {
+    return { error: parsed.errors[0] || "No parcel rows could be read from that CSV.", parseErrors: parsed.errors };
+  }
+  const fallbackCounty = parsed.parcels.find((parcel) => parcel.county)?.county ?? "";
+  const fallbackState = parsed.parcels.find((parcel) => parcel.state)?.state ?? "";
+  const comps = compsCsv.trim()
+    ? parseCountyCompsCsv(compsCsv, { county: fallbackCounty, state: fallbackState })
+    : { comps: [], errors: [] };
+
+  let rows: ScreenedParcel[] = [];
+  try {
+    rows = await screenParcels(parsed.parcels, comps.comps, workspace.settings, new Date());
+  } catch (error) {
+    console.error(error);
+    return { error: "The batch could not be re-screened, so nothing was saved." };
+  }
+
+  const selected = new Set(formData.getAll("saveRow").map((value) => String(value)));
+  const savePassing = formData.get("savePassing") === "1";
+  const toSave = rows.filter((row) => {
+    const key = String(row.parcel.rowNumber);
+    if (savePassing) return row.passing;
+    return selected.has(key);
+  });
+  if (toSave.length === 0) {
+    return {
+      error: savePassing
+        ? "No passing deals in this screen. Select rows to save, or lower a seller asking price to at or below walk-away."
+        : "Select at least one row, or save the passing deals.",
+      results: rows,
+    };
+  }
+
+  const existing = await listDeals(workspace.organization.id);
+  const existingKeys = new Set(
+    existing.map((item) => (item.apn.trim() ? `apn:${item.apn.trim().toLowerCase()}` : `addr:${item.address.trim().toLowerCase()}`)),
+  );
+
+  const now = new Date();
+  let savedCount = 0;
+  let skippedCount = 0;
+  for (const row of toSave) {
+    const key = row.parcel.apn.trim()
+      ? `apn:${row.parcel.apn.trim().toLowerCase()}`
+      : `addr:${row.parcel.address.trim().toLowerCase()}`;
+    if (existingKeys.has(key)) {
+      skippedCount += 1;
+      continue;
+    }
+    existingKeys.add(key);
+    const intake = {
+      address: row.parcel.address,
+      apn: row.parcel.apn,
+      county: row.parcel.county,
+      state: row.parcel.state,
+      acres: row.parcel.acres,
+      exitStrategy: row.parcel.exitStrategy,
+      roadAccess: row.parcel.roadAccess,
+      power: false,
+      water: false,
+      sewer: false,
+      flood: row.parcel.flood,
+      floodPct: row.parcel.floodPct,
+      zoning: "",
+      hoa: "unknown" as const,
+      backTaxes: row.parcel.backTaxes,
+      liens: 0,
+      mortgage: 0,
+      askingPrice: row.parcel.askingPrice,
+      timeline: "",
+      whySelling: "",
+      ownerType: "person" as const,
+      survey: "unknown" as const,
+      clearTitle: "unknown" as const,
+      provider: "manual" as const,
+    };
+    const analysis = row.analysis;
+    const offer = analysis.kind === "report" ? analysis.offer : null;
+    await db.insert(deal).values({
+      id: crypto.randomUUID(),
+      organizationId: workspace.organization.id,
+      createdBy: workspace.user.id,
+      address: intake.address,
+      apn: intake.apn,
+      county: intake.county,
+      state: intake.state,
+      acres: intake.acres,
+      exitStrategy: intake.exitStrategy,
+      intakeJson: JSON.stringify(intake),
+      reportJson: JSON.stringify(analysis),
+      compsJson: JSON.stringify(row.comps),
+      curationJson: JSON.stringify(EMPTY_CURATION),
+      targetOffer: offer?.target ?? null,
+      walkAwayOffer: offer?.walkAway ?? null,
+      confidence: analysis.kind === "report" ? analysis.confidence : null,
+      status: pipelineStatusFromAnalysis(analysis.kind === "stub" ? "stub" : "report"),
+      notes: "",
+      sellerAskingPrice: intake.askingPrice,
+      createdAt: now,
+      updatedAt: now,
+    });
+    savedCount += 1;
+  }
+
+  if (savedCount === 0 && skippedCount > 0) {
+    return {
+      results: rows,
+      savedCount: 0,
+      error: `Those parcels are already in this workspace (${skippedCount} skipped).`,
+    };
+  }
+  return { results: rows, savedCount };
 }
 
 export async function saveSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

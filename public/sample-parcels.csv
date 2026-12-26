@@ -1,0 +1,6 @@
+address,apn,county,state,acres,roadAccess,floodPct,backTaxes,askingPrice,baselinePpa,fips,exitStrategy
+1800 Example Road,000-000201-00,Example,TX,2.8,dirt,5,0,5000,10500,48999,wholesale
+90 Sample County Road,000-000202-00,Example,TX,4.1,dirt,10,1200,22000,10500,48999,wholesale
+55 Template Lane,000-000203-00,Example,TX,3.4,paved,0,0,12000,,48999,retail_flip
+12 Fixture Drive,000-000204-00,Other,TX,6.0,easement,0,800,,,48001,wholesale
+40 Baseline Only Lane,000-000205-00,Nowhere,TX,5.0,dirt,0,0,15000,10000,,wholesale

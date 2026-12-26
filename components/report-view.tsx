@@ -3,7 +3,7 @@ import { ComplianceNote } from "@/components/compliance-note";
 import { DealCuration } from "@/components/deal-curation";
 import { PlatMap } from "@/components/plat-map";
 import { Badge } from "@/components/ui";
-import { deleteDealAction, rerunDealAction, switchExitAction } from "@/lib/actions";
+import { rerunDealAction, switchExitAction } from "@/lib/actions";
 import type { StubAnalysis } from "@/lib/analyze";
 import { compareExits, type BuyBoxReport } from "@/lib/buybox/engine";
 import type { CompCuration } from "@/lib/comps/curation";
@@ -256,12 +256,6 @@ export function ReportView({
             </button>
           </form>
         ) : null}
-        <form action={deleteDealAction}>
-          <input type="hidden" name="dealId" value={dealId} />
-          <button className="h-10 rounded-md border border-stop/30 bg-stop-soft px-4 text-sm font-medium text-stop" type="submit">
-            Delete deal
-          </button>
-        </form>
         <Link href="/deals" className="inline-flex h-10 items-center px-2 text-sm text-muted hover:text-ink">
           Back to deals
         </Link>
@@ -358,7 +352,7 @@ function Mini({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function StubView({ dealId, intake, analysis }: { dealId: string; intake: DealIntake; analysis: StubAnalysis }) {
+export function StubView({ intake, analysis }: { intake: DealIntake; analysis: StubAnalysis }) {
   return (
     <div className="space-y-6">
       <div>
@@ -381,12 +375,6 @@ export function StubView({ dealId, intake, analysis }: { dealId: string; intake:
         </ol>
       </section>
       <div className="flex gap-3">
-        <form action={deleteDealAction}>
-          <input type="hidden" name="dealId" value={dealId} />
-          <button className="h-10 rounded-md border border-stop/30 bg-stop-soft px-4 text-sm text-stop" type="submit">
-            Delete deal
-          </button>
-        </form>
         <Link href="/deals/new" className="inline-flex h-10 items-center text-sm font-medium text-pine">
           Run a new deal
         </Link>

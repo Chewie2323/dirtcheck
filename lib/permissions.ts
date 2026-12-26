@@ -27,3 +27,8 @@ export function invitableRoles(actorRole: string): Role[] {
 export function canDeleteDeal(role: string, userId: string, createdBy: string): boolean {
   return canManageWorkspace(role) || userId === createdBy;
 }
+
+/** Any workspace member can move a deal through the pipeline and leave notes. */
+export function canUpdateDeal(role: string): boolean {
+  return role === "owner" || role === "admin" || role === "member";
+}

@@ -89,7 +89,7 @@ Dirt Check runs on any Postgres. Supabase and Neon are both supported; Neon host
 DATABASE_URL="postgresql://…:5432/postgres" npm run db:migrate
 ```
 
-The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected. Migration `0004_deal_comps_curation.sql` adds `compsJson` and `curationJson` on `deal` with `ADD COLUMN IF NOT EXISTS` and safe defaults, so existing deals keep loading.
+The migrations add the tables, lookup indexes, and, for Supabase, enable row-level security on every table so the public anon key cannot read them through Supabase's REST API. The app talks to Postgres directly, so it is unaffected. Migration `0004_deal_comps_curation.sql` adds `compsJson` and `curationJson` on `deal` with `ADD COLUMN IF NOT EXISTS` and safe defaults, so existing deals keep loading. Migration `0005_deal_pipeline.sql` adds `notes` and `sellerAskingPrice`, defaults `status` to `underwritten`, and maps earlier analysis statuses (`ready`, `review`, `withheld`, `stub`) onto the pipeline.
 
 The shared demo login is hidden in production. To show it on a deploy, set `SHOW_DEMO_LOGIN=1`, then run `npm run seed`. Seed only a throwaway environment, because the demo password is public.
 
@@ -116,6 +116,7 @@ On the Coshocton fixture the after-cost line is still $15,850. Minimum profit of
 `lib/comps/index.ts` picks a provider from the deal.
 
 - `Manual / CSV Comps` (`lib/comps/manual-provider.ts`) underwrites sales the workspace imports or types. Download `/sample-comps.csv` for the column template. Headers are matched case-insensitively. These comps are labeled user-imported, never synthetic demo data.
+- **Batch screen** (`/deals/batch`) takes a parcels CSV (`/sample-parcels.csv`) and an optional county comps CSV. Rows with matching county/state/FIPS comps run the buy box. A row with no matching comps uses its baseline $/acre only when that column is present, and the result is labeled as a baseline. Dirt Check never invents sales.
 - `DemoCompsProvider` (`lib/comps/demo-provider.ts`) returns the Ohio fixtures, or synthetic filler. Demo mode only.
 - `LandPortalCompsProvider` (`lib/comps/land-portal.ts`) calls Land Portal's REST API and requires a paid Land Portal API key in `LAND_PORTAL_API_KEY`. Sequence:
   1. Resolve the parcel by APN and state with `GET /search?type=parcelnumb&query=&state=`.
@@ -132,7 +133,7 @@ A user belongs to a workspace through `membership`, with a role: `owner`, `admin
 | --- | --- |
 | owner | Everything, including removing admins and members. |
 | admin | Change factors, invite members, remove members. |
-| member | Create and run deals, delete their own. |
+| member | Create and run deals, update pipeline status/notes/asking price, delete their own. |
 
 **Team.** Owners and admins invite people from the Team page. There is no email service yet, so the invite is a one-time link you send yourself. It works once, only for the invited email, and expires in 7 days. Only a hash of the link is stored. A person in more than one workspace gets a switcher in the header.
 
@@ -144,7 +145,7 @@ A user belongs to a workspace through `membership`, with a role: `owner`, `admin
 
 ## What this build does not do
 
-PropStream, Regrid, county scrapers, Stripe or any billing and plan limits, transactional email (invites are links, and there is no password reset or email verification), audit logs, data export or workspace deletion, CRM sync, PDF export, and mobile apps. Those are the next steps before charging customers.
+PropStream, Regrid, county scrapers, Stripe or any billing and plan limits, transactional email (invites are links, and there is no password reset or email verification), audit logs, workspace deletion, CRM sync, PDF export, and mobile apps. Those are the next steps before charging customers. `/deals` can export the current workspace pipeline as CSV.
 
 
 Deployed from main via the Vercel Git integration.

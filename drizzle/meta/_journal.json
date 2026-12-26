@@ -36,6 +36,13 @@
       "when": 1798248300000,
       "tag": "0004_deal_comps_curation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798249662407,
+      "tag": "0005_deal_pipeline",
+      "breakpoints": true
     }
   ]
 }

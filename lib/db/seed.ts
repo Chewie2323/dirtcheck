@@ -1,7 +1,8 @@
 import { hashPassword } from "better-auth/crypto";
 import { and, eq } from "drizzle-orm";
 import { pathToFileURL } from "node:url";
-import { analysisStatus, analyzeDeal } from "../analyze";
+import { analyzeDeal } from "../analyze";
+import { pipelineStatusFromAnalysis } from "../pipeline";
 import { DEMO_EMAIL, DEMO_NAME, DEMO_ORG, DEMO_PASSWORD } from "../demo-account";
 import { SAMPLE_PARCELS } from "../samples";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -45,7 +46,9 @@ async function writeSampleDeals(organizationId: string, userId: string, now: Dat
       targetOffer: offer?.target ?? null,
       walkAwayOffer: offer?.walkAway ?? null,
       confidence: analysis.kind === "report" ? analysis.confidence : null,
-      status: analysisStatus(analysis),
+      status: pipelineStatusFromAnalysis(analysis.kind),
+      notes: "",
+      sellerAskingPrice: sample.intake.askingPrice,
       createdAt: analyzedAt,
       updatedAt: analyzedAt,
     });
